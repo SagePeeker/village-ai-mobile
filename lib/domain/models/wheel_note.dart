@@ -63,6 +63,25 @@ class WheelScore {
   final TopicWheel wheel;
   final double score;
   final int pct;
+
+  Map<String, dynamic> toJson() => {
+        'wheel': wheel.name,
+        'score': score,
+        'pct': pct,
+      };
+
+  factory WheelScore.fromJson(Map<String, dynamic> json) {
+    final wName = (json['wheel'] as String?) ?? 'notes';
+    final wheel = TopicWheel.values.firstWhere(
+      (e) => e.name == wName,
+      orElse: () => TopicWheel.notes,
+    );
+    return WheelScore(
+      wheel: wheel,
+      score: ((json['score'] as num?) ?? 0).toDouble(),
+      pct: ((json['pct'] as num?) ?? 0).toInt(),
+    );
+  }
 }
 
 class WheelSteerResult {
@@ -78,6 +97,28 @@ class WheelSteerResult {
 
   List<String> get chosenLabels =>
       scores.where((s) => s.score > 0).map((s) => s.wheel.label).toList();
+
+  Map<String, dynamic> toJson() => {
+        'hit': hit,
+        'notes': notes.map((n) => n.toJson()).toList(),
+        'scores': scores.map((s) => s.toJson()).toList(),
+      };
+
+  factory WheelSteerResult.fromJson(Map<String, dynamic> json) {
+    final rawNotes = (json['notes'] as List?) ?? const [];
+    final rawScores = (json['scores'] as List?) ?? const [];
+    return WheelSteerResult(
+      hit: (json['hit'] as bool?) ?? false,
+      notes: rawNotes
+          .whereType<Map>()
+          .map((m) => WheelNote.fromJson(Map<String, dynamic>.from(m)))
+          .toList(),
+      scores: rawScores
+          .whereType<Map>()
+          .map((m) => WheelScore.fromJson(Map<String, dynamic>.from(m)))
+          .toList(),
+    );
+  }
 
   static const empty = WheelSteerResult(hit: false, notes: [], scores: []);
 }

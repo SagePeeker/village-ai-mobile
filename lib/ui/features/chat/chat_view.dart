@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../domain/models/chat_message.dart';
 import '../../../domain/models/device_profile.dart';
 import '../../../domain/models/model_spec.dart';
 import '../../../domain/models/wheel_note.dart';
+import '../../core/jarvis_orb.dart';
 import '../../core/theme.dart';
 import 'chat_view_model.dart';
 
@@ -36,7 +39,7 @@ class _ChatViewState extends State<ChatView> {
       if (_scroll.hasClients) {
         _scroll.animateTo(
           _scroll.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 180),
+          duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
         );
       }
@@ -46,6 +49,7 @@ class _ChatViewState extends State<ChatView> {
   void _send([String? overrideText]) {
     final text = overrideText ?? _input.text;
     if (text.trim().isEmpty || widget.vm.isBusy) return;
+    HapticFeedback.lightImpact();
     if (overrideText == null) _input.clear();
     widget.vm.sendMessage(text);
     _scrollToBottom();
@@ -57,6 +61,20 @@ class _ChatViewState extends State<ChatView> {
         LaneKind.fast => VillageColors.fast,
         LaneKind.smart => VillageColors.smart,
       };
+
+  Color _modeColor(BrainMode mode) => switch (mode) {
+        BrainMode.auto => VillageColors.fast,
+        BrainMode.fast => VillageColors.tool,
+        BrainMode.smart => VillageColors.smart,
+      };
+
+  void _copyText(BuildContext context, String text, {String label = 'Copied'}) {
+    Clipboard.setData(ClipboardData(text: text));
+    HapticFeedback.selectionClick();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(label), duration: const Duration(milliseconds: 1400)),
+    );
+  }
 
   void _showXRaySheet(BuildContext context, ChatItem item) {
     final xray = item.xray;
@@ -82,7 +100,7 @@ class _ChatViewState extends State<ChatView> {
                     width: 40,
                     height: 4,
                     decoration: BoxDecoration(
-                      color: VillageColors.border,
+                      color: VillageColors.borderBright,
                       borderRadius: BorderRadius.circular(99),
                     ),
                   ),
@@ -139,7 +157,7 @@ class _ChatViewState extends State<ChatView> {
                                 ),
                               ),
                               const SizedBox(width: 8),
-                              Text('${s.pct}%', style: const TextStyle(fontSize: 12, color: VillageColors.muted)),
+                              Text('${s.pct}%', style: VillageType.mono.copyWith(fontSize: 11.5, color: VillageColors.muted)),
                             ],
                           ),
                         ),
@@ -176,42 +194,108 @@ class _ChatViewState extends State<ChatView> {
         final loadedSpec = loadedId != null
             ? ModelSpec.byId(loadedId, extra: vm.downloader.importedModels)
             : null;
+        final modeColor = _modeColor(vm.brainMode);
 
         return Column(
           children: [
-            // Compact status strip
+            // Minimalist Jarvis HUD Strip
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
               decoration: const BoxDecoration(
                 color: VillageColors.surface,
                 border: Border(bottom: BorderSide(color: VillageColors.border)),
               ),
               child: Row(
                 children: [
+                  Container(
+                    width: 6,
+                    height: 6,
+                    decoration: BoxDecoration(
+                      color: installedCount == 0
+                          ? VillageColors.tool
+                          : loadedSpec != null
+                              ? VillageColors.fast
+                              : VillageColors.muted,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       installedCount == 0
-                          ? 'Free helpers active · Download models to chat offline'
+                          ? 'Free helpers ready · Add models offline'
                           : loadedSpec != null
-                              ? 'Warm in RAM: ${loadedSpec.shortName} · ${vm.settings.autoSwitch ? 'Auto Relay ON' : 'Single Brain'}'
-                              : '$installedCount model(s) ready · ${vm.settings.autoSwitch ? 'Auto Relay ON' : 'Single Brain'}',
-                      style: const TextStyle(fontSize: 12.5, color: VillageColors.muted),
+                              ? 'Warm: ${loadedSpec.shortName}'
+                              : '$installedCount ready · Standby',
+                      style: VillageType.mono.copyWith(fontSize: 11.5, color: VillageColors.muted),
                       overflow: TextOverflow.ellipsis,
                     ),
                   ),
+                  // One-tap AUTO / FAST / SMART relay override pill
+                  InkWell(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      vm.cycleBrainMode();
+                    },
+                    borderRadius: BorderRadius.circular(99),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                      decoration: BoxDecoration(
+                        color: modeColor.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(99),
+                        border: Border.all(color: modeColor.withValues(alpha: 0.4)),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            vm.brainMode == BrainMode.auto
+                                ? Icons.auto_mode_rounded
+                                : vm.brainMode == BrainMode.fast
+                                    ? Icons.bolt_rounded
+                                    : Icons.psychology_outlined,
+                            size: 12,
+                            color: modeColor,
+                          ),
+                          const SizedBox(width: 4),
+                          Text(
+                            vm.brainMode.shortLabel,
+                            style: VillageType.mono.copyWith(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: modeColor,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  if (loadedSpec != null)
+                    IconButton(
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        vm.unloadNow();
+                      },
+                      icon: const Icon(Icons.cleaning_services_outlined, size: 17, color: VillageColors.muted),
+                      tooltip: 'Free RAM',
+                      visualDensity: VisualDensity.compact,
+                    ),
                   if (installedCount == 0)
                     TextButton(
                       onPressed: widget.onOpenModels,
                       style: TextButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                         minimumSize: Size.zero,
                       ),
-                      child: const Text('Models'),
+                      child: const Text('Models', style: TextStyle(fontSize: 12)),
                     )
                   else if (vm.messages.isNotEmpty)
                     IconButton(
-                      onPressed: vm.clearChat,
-                      icon: const Icon(Icons.delete_outline, size: 19),
+                      onPressed: () {
+                        HapticFeedback.lightImpact();
+                        vm.clearChat();
+                      },
+                      icon: const Icon(Icons.delete_outline, size: 18, color: VillageColors.muted),
                       tooltip: 'Clear chat',
                       visualDensity: VisualDensity.compact,
                     ),
@@ -219,7 +303,7 @@ class _ChatViewState extends State<ChatView> {
               ),
             ),
 
-            // Messages or Welcome
+            // Messages or Welcome Cockpit
             Expanded(
               child: Center(
                 child: ConstrainedBox(
@@ -241,14 +325,21 @@ class _ChatViewState extends State<ChatView> {
                               phaseStatus: item.isStreaming ? vm.phaseStatus : '',
                               laneColor: item.xray != null ? _laneColor(item.xray!.lane) : VillageColors.fast,
                               onTapXRay: () => _showXRaySheet(context, item),
-                              onFeedback: (needsSmart, label) =>
-                                  vm.submitFeedback(item, needsSmart: needsSmart, label: label),
+                              onCopy: (txt, {String label = 'Copied'}) =>
+                                  _copyText(context, txt, label: label),
+                              onFeedback: (needsSmart, label) {
+                                HapticFeedback.selectionClick();
+                                vm.submitFeedback(item, needsSmart: needsSmart, label: label);
+                              },
                               onRetrySmart: item.xray != null
-                                  ? () => vm.sendMessage(
+                                  ? () {
+                                      HapticFeedback.lightImpact();
+                                      vm.sendMessage(
                                         item.xray!.prompt,
                                         forceRole: BrainRole.smart,
                                         bypassCache: true,
-                                      )
+                                      );
+                                    }
                                   : null,
                             );
                           },
@@ -257,14 +348,16 @@ class _ChatViewState extends State<ChatView> {
               ),
             ),
 
-            // Calm inline switching indicator
-            if (vm.isBusy && vm.phaseStatus.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 4),
-                child: Text(
-                  vm.phaseStatus,
-                  style: const TextStyle(fontSize: 12, color: VillageColors.fast),
-                ),
+            // Calm live ticking relay status indicator
+            if (vm.isBusy)
+              _LivePhaseBar(
+                startedMs: vm.activeStartedMs,
+                phaseStatus: vm.phaseStatus.isEmpty ? 'Processing…' : vm.phaseStatus,
+                accent: vm.isSwitching
+                    ? VillageColors.wheel
+                    : vm.activeLane != null
+                        ? _laneColor(vm.activeLane!)
+                        : VillageColors.fast,
               ),
 
             // Composer
@@ -297,8 +390,8 @@ class _ChatViewState extends State<ChatView> {
                         style: FilledButton.styleFrom(
                           padding: EdgeInsets.zero,
                           backgroundColor: vm.isBusy ? VillageColors.danger : VillageColors.fast,
-                          foregroundColor: vm.isBusy ? Colors.white : const Color(0xFF04131C),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                          foregroundColor: vm.isBusy ? Colors.white : const Color(0xFF021116),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
                         ),
                         child: Icon(vm.isBusy ? Icons.stop_rounded : Icons.arrow_upward_rounded),
                       ),
@@ -310,6 +403,79 @@ class _ChatViewState extends State<ChatView> {
           ],
         );
       },
+    );
+  }
+}
+
+class _LivePhaseBar extends StatefulWidget {
+  const _LivePhaseBar({
+    required this.startedMs,
+    required this.phaseStatus,
+    required this.accent,
+  });
+
+  final int startedMs;
+  final String phaseStatus;
+  final Color accent;
+
+  @override
+  State<_LivePhaseBar> createState() => _LivePhaseBarState();
+}
+
+class _LivePhaseBarState extends State<_LivePhaseBar> {
+  Timer? _timer;
+  int _elapsedMs = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tick();
+    _timer = Timer.periodic(const Duration(milliseconds: 200), (_) => _tick());
+  }
+
+  void _tick() {
+    if (!mounted) return;
+    setState(() {
+      _elapsedMs = (DateTime.now().millisecondsSinceEpoch - widget.startedMs).clamp(0, 1 << 30);
+    });
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final secs = (_elapsedMs / 1000.0).toStringAsFixed(1);
+    return Container(
+      margin: const EdgeInsets.fromLTRB(14, 0, 14, 4),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+      decoration: BoxDecoration(
+        color: widget.accent.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: widget.accent.withValues(alpha: 0.25)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          JarvisOrb(size: 14, color: widget.accent, isActive: true),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Text(
+              widget.phaseStatus,
+              style: TextStyle(fontSize: 11.5, color: widget.accent),
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '${secs}s',
+            style: VillageType.mono.copyWith(fontSize: 11, color: VillageColors.muted),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -329,29 +495,38 @@ class _WelcomeState extends StatelessWidget {
   Widget build(BuildContext context) {
     final starters = [
       ('Free Math', VillageColors.tool, 'What is 15% of 4800?'),
-      ('Exact Checklist', VillageColors.tool, 'find 1 red afghan apple'),
+      ('Checklist', VillageColors.tool, 'find 1 red afghan apple'),
       ('Wheel + Fast', VillageColors.fast, 'Which bird cannot fly and swims for fish?'),
       ('Smart Puzzle', VillageColors.smart, 'I have 3 boxes labeled apples, oranges, and mixed, and every label is wrong. Which one box should I peek in to fix all three labels?'),
     ];
     return ListView(
-      padding: const EdgeInsets.all(18),
+      padding: const EdgeInsets.fromLTRB(18, 22, 18, 24),
       children: [
-        const SizedBox(height: 16),
-        Text(
-          'Private Offline AI · ${vm.device.tier.title}',
-          style: const TextStyle(color: VillageColors.tool, fontSize: 12.5, fontWeight: FontWeight.w700),
+        Center(
+          child: Column(
+            children: [
+              const JarvisOrb(size: 108, color: VillageColors.fast),
+              const SizedBox(height: 14),
+              Text(
+                'SYSTEMS NOMINAL · ${vm.device.tier.title.toUpperCase()}',
+                style: VillageType.hudLabel.copyWith(color: VillageColors.tool, fontSize: 10.5),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'One chat. Right brain\nfor every message.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Math and checklists run free instantly. Easy chats stay fast and cool, while tricky questions switch smoothly to a smarter local brain.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: VillageColors.muted, height: 1.45, fontSize: 13.5),
+              ),
+            ],
+          ),
         ),
-        const SizedBox(height: 6),
-        const Text(
-          'One chat. Right brain for every message.',
-          style: TextStyle(fontSize: 22, fontWeight: FontWeight.w700, height: 1.2),
-        ),
-        const SizedBox(height: 8),
-        const Text(
-          'Village AI runs math and checklists instantly for free, uses a fast cool brain for easy chats, and smoothly switches to a smarter brain mid-conversation when a question gets tricky — even on 6 GB RAM phones.',
-          style: TextStyle(color: VillageColors.muted, height: 1.45),
-        ),
-        const SizedBox(height: 16),
+        const SizedBox(height: 18),
         if (vm.downloader.installedIds.isEmpty)
           Card(
             color: VillageColors.surfaceAlt,
@@ -363,24 +538,21 @@ class _WelcomeState extends StatelessWidget {
                   const SizedBox(width: 12),
                   const Expanded(
                     child: Text(
-                      'Download the recommended model pair for your phone to unlock full offline chat.',
+                      'Download the recommended pair from Hugging Face to unlock offline chat.',
                       style: TextStyle(fontSize: 13),
                     ),
                   ),
                   const SizedBox(width: 8),
                   FilledButton(
                     onPressed: onOpenModels,
-                    child: const Text('Get Models'),
+                    child: const Text('Models'),
                   ),
                 ],
               ),
             ),
           ),
-        const SizedBox(height: 18),
-        const Text(
-          'TRY ONE NOW',
-          style: TextStyle(fontSize: 11.5, letterSpacing: 0.7, fontWeight: FontWeight.w700, color: VillageColors.muted),
-        ),
+        const SizedBox(height: 20),
+        const Text('QUICK DIAGNOSTICS', style: VillageType.hudLabel),
         const SizedBox(height: 10),
         for (final (tag, color, prompt) in starters) ...[
           InkWell(
@@ -388,18 +560,26 @@ class _WelcomeState extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
             child: Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.all(13),
               decoration: BoxDecoration(
                 color: VillageColors.surface,
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: VillageColors.border),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
                 children: [
-                  _PillBadge(label: tag, color: color),
-                  const SizedBox(height: 6),
-                  Text(prompt, style: const TextStyle(fontSize: 14)),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        _PillBadge(label: tag, color: color),
+                        const SizedBox(height: 6),
+                        Text(prompt, style: const TextStyle(fontSize: 13.5, height: 1.35)),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  const Icon(Icons.arrow_forward_rounded, size: 17, color: VillageColors.muted),
                 ],
               ),
             ),
@@ -417,6 +597,7 @@ class _MessageBubble extends StatelessWidget {
     required this.phaseStatus,
     required this.laneColor,
     required this.onTapXRay,
+    required this.onCopy,
     required this.onFeedback,
     this.onRetrySmart,
   });
@@ -425,6 +606,7 @@ class _MessageBubble extends StatelessWidget {
   final String phaseStatus;
   final Color laneColor;
   final VoidCallback onTapXRay;
+  final void Function(String text, {String label}) onCopy;
   final void Function(bool needsSmart, String label) onFeedback;
   final VoidCallback? onRetrySmart;
 
@@ -437,11 +619,11 @@ class _MessageBubble extends StatelessWidget {
           margin: const EdgeInsets.only(bottom: 12, left: 42),
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
           decoration: BoxDecoration(
-            color: VillageColors.fast.withValues(alpha: 0.16),
+            color: VillageColors.fast.withValues(alpha: 0.14),
             borderRadius: BorderRadius.circular(16),
             border: Border.all(color: VillageColors.fast.withValues(alpha: 0.35)),
           ),
-          child: Text(item.text, style: const TextStyle(fontSize: 15, height: 1.4)),
+          child: Text(item.text, style: const TextStyle(fontSize: 14.5, height: 1.4)),
         ),
       );
     }
@@ -450,7 +632,7 @@ class _MessageBubble extends StatelessWidget {
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
-        margin: const EdgeInsets.only(bottom: 16, right: 20),
+        margin: const EdgeInsets.only(bottom: 16, right: 16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -465,11 +647,11 @@ class _MessageBubble extends StatelessWidget {
                     backgroundColor: VillageColors.surfaceAlt,
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                     collapsedShape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-                    title: const Text('Thought process', style: TextStyle(fontSize: 12.5, color: VillageColors.muted)),
+                    title: const Text('Thought process', style: TextStyle(fontSize: 12, color: VillageColors.muted)),
                     children: [
                       Padding(
                         padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                        child: Text(item.thinking, style: const TextStyle(fontSize: 12.5, color: VillageColors.muted)),
+                        child: Text(item.thinking, style: const TextStyle(fontSize: 12.2, color: VillageColors.muted)),
                       ),
                     ],
                   ),
@@ -489,11 +671,7 @@ class _MessageBubble extends StatelessWidget {
                     ? Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
+                          const JarvisOrb(size: 16, color: VillageColors.fast, isActive: true),
                           const SizedBox(width: 10),
                           Text(
                             phaseStatus.isEmpty ? 'Thinking…' : phaseStatus,
@@ -501,38 +679,59 @@ class _MessageBubble extends StatelessWidget {
                           ),
                         ],
                       )
-                    : _SimpleFormattedText(item.text),
+                    : _RichMarkdownText(
+                        text: item.text,
+                        onCopyCode: (code) => onCopy(code, label: 'Code copied'),
+                      ),
               ),
             ),
-            if (xray != null) ...[
+            if (xray != null || (!item.isStreaming && item.text.isNotEmpty)) ...[
               const SizedBox(height: 6),
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  GestureDetector(
-                    onTap: onTapXRay,
-                    child: _PillBadge(label: xray.lane.shortLabel, color: laneColor),
-                  ),
-                  if (xray.swappedMidChat)
-                    const _PillBadge(label: 'Mid-chat switch', color: VillageColors.wheel),
-                  if (xray.steer.hit)
-                    _PillBadge(label: 'Wheel: ${xray.steer.chosenLabels.join(', ')}', color: VillageColors.wheel),
-                  Text(
-                    '${xray.firstWordMs} ms',
-                    style: const TextStyle(fontSize: 11.5, color: VillageColors.muted),
-                  ),
-                  GestureDetector(
-                    onTap: onTapXRay,
-                    child: const Text(
-                      'Why?',
-                      style: TextStyle(fontSize: 11.5, color: VillageColors.fast, fontWeight: FontWeight.w600),
+                  if (xray != null) ...[
+                    GestureDetector(
+                      onTap: onTapXRay,
+                      child: _PillBadge(label: xray.lane.shortLabel, color: laneColor),
                     ),
-                  ),
+                    if (xray.swappedMidChat)
+                      const _PillBadge(label: 'Mid-chat switch', color: VillageColors.wheel),
+                    if (xray.steer.hit)
+                      _PillBadge(label: 'Wheel: ${xray.steer.chosenLabels.join(', ')}', color: VillageColors.wheel),
+                    Text(
+                      '${xray.firstWordMs} ms${xray.tokensPerSecond != null ? ' · ${xray.tokensPerSecond} tok/s' : ''}',
+                      style: VillageType.mono.copyWith(fontSize: 11, color: VillageColors.muted),
+                    ),
+                    GestureDetector(
+                      onTap: onTapXRay,
+                      child: const Text(
+                        'Why?',
+                        style: TextStyle(fontSize: 11.5, color: VillageColors.fast, fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                  if (!item.isStreaming && item.text.isNotEmpty)
+                    InkWell(
+                      onTap: () => onCopy(item.text, label: 'Reply copied'),
+                      borderRadius: BorderRadius.circular(99),
+                      child: const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.copy_rounded, size: 12, color: VillageColors.muted),
+                            SizedBox(width: 3),
+                            Text('Copy', style: TextStyle(fontSize: 11, color: VillageColors.muted)),
+                          ],
+                        ),
+                      ),
+                    ),
                 ],
               ),
-              if (xray.lane == LaneKind.fast || xray.lane == LaneKind.smart) ...[
+              if (xray != null && (xray.lane == LaneKind.fast || xray.lane == LaneKind.smart)) ...[
                 const SizedBox(height: 6),
                 if (item.feedbackGiven != null)
                   Text(
@@ -571,31 +770,145 @@ class _MessageBubble extends StatelessWidget {
   }
 }
 
-class _SimpleFormattedText extends StatelessWidget {
-  const _SimpleFormattedText(this.text);
+/// Zero-dependency lightweight Markdown renderer supporting bold, inline code,
+/// fenced code blocks (with copy button), and bullet lists.
+class _RichMarkdownText extends StatelessWidget {
+  const _RichMarkdownText({required this.text, required this.onCopyCode});
   final String text;
+  final void Function(String code) onCopyCode;
 
   @override
   Widget build(BuildContext context) {
-    final spans = <TextSpan>[];
-    final parts = text.split('**');
-    for (var i = 0; i < parts.length; i++) {
-      spans.add(
-        TextSpan(
-          text: parts[i],
-          style: TextStyle(
-            fontWeight: i.isOdd ? FontWeight.w700 : FontWeight.w400,
-          ),
-        ),
-      );
+    final blocks = <_MdBlock>[];
+    final fenceRe = RegExp(r'```([A-Za-z0-9_+-]*)\n?([\s\S]*?)```');
+    var cursor = 0;
+    for (final m in fenceRe.allMatches(text)) {
+      if (m.start > cursor) {
+        final prose = text.substring(cursor, m.start).trim();
+        if (prose.isNotEmpty) blocks.add(_MdBlock(isCode: false, text: prose));
+      }
+      blocks.add(_MdBlock(isCode: true, lang: m.group(1) ?? '', text: (m.group(2) ?? '').trimRight()));
+      cursor = m.end;
     }
-    return SelectableText.rich(
-      TextSpan(
-        style: const TextStyle(fontSize: 15, color: VillageColors.text, height: 1.48),
-        children: spans,
-      ),
+    if (cursor < text.length) {
+      final tail = text.substring(cursor).trim();
+      if (tail.isNotEmpty) blocks.add(_MdBlock(isCode: false, text: tail));
+    }
+    if (blocks.isEmpty) {
+      return SelectableText(text, style: const TextStyle(fontSize: 14.5, color: VillageColors.text, height: 1.48));
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: blocks.asMap().entries.map((entry) {
+        final i = entry.key;
+        final b = entry.value;
+        final pad = i == blocks.length - 1 ? 0.0 : 10.0;
+        if (b.isCode) {
+          return Container(
+            width: double.infinity,
+            margin: EdgeInsets.only(bottom: pad),
+            decoration: BoxDecoration(
+              color: VillageColors.bg,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: VillageColors.borderBright),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                  decoration: const BoxDecoration(
+                    color: VillageColors.surfaceAlt,
+                    borderRadius: BorderRadius.vertical(top: Radius.circular(9)),
+                    border: Border(bottom: BorderSide(color: VillageColors.border)),
+                  ),
+                  child: Row(
+                    children: [
+                      Text(
+                        b.lang.isEmpty ? 'CODE' : b.lang.toUpperCase(),
+                        style: VillageType.hudLabel.copyWith(fontSize: 9.5),
+                      ),
+                      const Spacer(),
+                      InkWell(
+                        onTap: () => onCopyCode(b.text),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.copy_rounded, size: 12, color: VillageColors.fast),
+                            SizedBox(width: 4),
+                            Text('Copy', style: TextStyle(fontSize: 10.5, color: VillageColors.fast)),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: const EdgeInsets.all(10),
+                  child: SelectableText(
+                    b.text,
+                    style: VillageType.mono.copyWith(fontSize: 12.2, height: 1.45),
+                  ),
+                ),
+              ],
+            ),
+          );
+        }
+        return Padding(
+          padding: EdgeInsets.only(bottom: pad),
+          child: SelectableText.rich(
+            TextSpan(
+              style: const TextStyle(fontSize: 14.5, color: VillageColors.text, height: 1.48),
+              children: _parseInline(b.text),
+            ),
+          ),
+        );
+      }).toList(),
     );
   }
+
+  List<InlineSpan> _parseInline(String raw) {
+    final normalized = raw.replaceAllMapped(
+      RegExp(r'^[-*]\s+', multiLine: true),
+      (_) => '• ',
+    );
+    final out = <InlineSpan>[];
+    final tokenRe = RegExp(r'\*\*(.+?)\*\*|`([^`]+)`');
+    var idx = 0;
+    for (final m in tokenRe.allMatches(normalized)) {
+      if (m.start > idx) {
+        out.add(TextSpan(text: normalized.substring(idx, m.start)));
+      }
+      if (m.group(1) != null) {
+        out.add(TextSpan(text: m.group(1), style: const TextStyle(fontWeight: FontWeight.w700)));
+      } else if (m.group(2) != null) {
+        out.add(
+          TextSpan(
+            text: m.group(2),
+            style: VillageType.mono.copyWith(
+              fontSize: 12.8,
+              color: VillageColors.fast,
+              backgroundColor: VillageColors.surfaceAlt,
+            ),
+          ),
+        );
+      }
+      idx = m.end;
+    }
+    if (idx < normalized.length) {
+      out.add(TextSpan(text: normalized.substring(idx)));
+    }
+    return out;
+  }
+}
+
+class _MdBlock {
+  const _MdBlock({required this.isCode, required this.text, this.lang = ''});
+  final bool isCode;
+  final String text;
+  final String lang;
 }
 
 class _PillBadge extends StatelessWidget {
@@ -614,7 +927,7 @@ class _PillBadge extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color),
+        style: TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: color, letterSpacing: 0.2),
       ),
     );
   }
@@ -637,7 +950,7 @@ class _SmallActionChip extends StatelessWidget {
           borderRadius: BorderRadius.circular(99),
           border: Border.all(color: VillageColors.border),
         ),
-        child: Text(label, style: const TextStyle(fontSize: 11.5, color: VillageColors.muted)),
+        child: Text(label, style: const TextStyle(fontSize: 11.2, color: VillageColors.muted)),
       ),
     );
   }
@@ -655,10 +968,7 @@ class _XRayRow extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title.toUpperCase(),
-            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: VillageColors.muted, letterSpacing: 0.5),
-          ),
+          Text(title.toUpperCase(), style: VillageType.hudLabel.copyWith(fontSize: 10.5)),
           const SizedBox(height: 2),
           Text(value, style: const TextStyle(fontSize: 13.5, height: 1.35)),
         ],

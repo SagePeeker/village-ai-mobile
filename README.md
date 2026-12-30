@@ -1,8 +1,24 @@
-# Village AI Mobile (Android, Offline) — v0.2.0
+# Village AI Mobile (Android, Offline) — v0.3.0
 
-Private, offline Android AI assistant built around the **Village AI** architecture — tuned to run smoothly on **6 GB RAM phones and up**.
+Private, offline Android AI assistant built around the **Village AI** architecture — tuned to run smoothly on **6 GB RAM phones and up**, with a minimalist Jarvis-inspired HUD cockpit.
 
-## What's new in v0.2.0
+## What's new in v0.3.0
+- **Minimalist Jarvis Cockpit UI:** Obsidian canvas (`#060A10`), whisper-thin hairlines, luminous arc-cyan accents, tabular monospace telemetry readouts, and an animated concentric **Arc Core Orb** (`JarvisOrb`) that shifts color and speed by state (Idle, Free Helper, Fast, Smart, Mid-Chat Switch) and pauses automatically when hidden.
+- **New `Pulse` Performance HUD tab:** Custom-painted zero-dependency charts powered by **real on-device turns** (persisted up to 60 turns):
+  - **RAM Headroom Arc Gauge** (live free/total GB, thermal status, Safe Cap, and one-tap **Release RAM**)
+  - **Speed Trend (`tok/s`)** glowing line/area chart with violet swap rings
+  - **First-Word Wait (`ms`)** color-coded vertical bars (Free vs Fast vs Smart)
+  - **Energy & Routing Split Donut** showing how often Village AI stayed on free helpers
+  - **Model Speed Comparison** toggle between **Phone** (your device's real runs) and **Lab** (exact Linux `llama-server v1.2.0` baseline)
+- **Upgraded Chat UX:**
+  - Persistent local chat history (last 30 completed messages restored on reopen)
+  - One-tap **`AUTO` / `FAST` / `SMART`** relay mode pill right in the top HUD bar
+  - Live ticking elapsed-time pill during generation
+  - Lightweight Markdown with **fenced code blocks** (scrollable monospace box + Copy button), inline code, bullets, and **Copy reply** action
+  - Subtle haptic feedback across navigation, send, copy, and feedback chips
+  - Guarded `tok/s` measurement to prevent single-chunk spikes from distorting charts
+
+## What's in v0.2.0
 - **20 verified public Hugging Face GGUF models** organized by real phone RAM (`6 GB Eco Safe`, `8 GB+ Balanced`, `12 GB+ Pro`), with live search and a collapsible **Advanced** section for larger models.
 - **Loci-style Models screen:** **Your models** (`In use` badge, quick **Use** button, delete/options menu), **Recommended relay pair**, **Import model file (GGUF)** with 4-byte `GGUF` header validation, and a segmented **Phone storage** bar with **Free up…**.
 - **Fast direct replies by default (`Deep Thinking Mode` off):** Real testing showed `Bonsai 2` and `LFM3` turn on hidden `<think>` reasoning by default, burning tokens before showing text. Disabling thinking by default delivers crisp replies in **1.4–9.5s** (you can still turn **Deep Thinking Mode** back on in Settings).

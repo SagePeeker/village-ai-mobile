@@ -41,6 +41,48 @@ class XRayTrace {
   final int totalMs;
   final double? tokensPerSecond;
   final int? ramSnapshotMb;
+
+  Map<String, dynamic> toJson() => {
+        'prompt': prompt,
+        'lane': lane.name,
+        'modelName': modelName,
+        'reason': reason,
+        'complexityScore': complexityScore,
+        'swappedMidChat': swappedMidChat,
+        'cacheNote': cacheNote,
+        'toolNote': toolNote,
+        'steer': steer.toJson(),
+        'firstWordMs': firstWordMs,
+        'totalMs': totalMs,
+        'tokensPerSecond': tokensPerSecond,
+        'ramSnapshotMb': ramSnapshotMb,
+      };
+
+  factory XRayTrace.fromJson(Map<String, dynamic> json) {
+    final laneName = (json['lane'] as String?) ?? 'fast';
+    final lane = LaneKind.values.firstWhere(
+      (e) => e.name == laneName,
+      orElse: () => LaneKind.fast,
+    );
+    final rawSteer = json['steer'];
+    return XRayTrace(
+      prompt: (json['prompt'] as String?) ?? '',
+      lane: lane,
+      modelName: (json['modelName'] as String?) ?? '',
+      reason: (json['reason'] as String?) ?? '',
+      complexityScore: ((json['complexityScore'] as num?) ?? 0).toDouble(),
+      swappedMidChat: (json['swappedMidChat'] as bool?) ?? false,
+      cacheNote: (json['cacheNote'] as String?) ?? '',
+      toolNote: (json['toolNote'] as String?) ?? '',
+      steer: rawSteer is Map
+          ? WheelSteerResult.fromJson(Map<String, dynamic>.from(rawSteer))
+          : WheelSteerResult.empty,
+      firstWordMs: ((json['firstWordMs'] as num?) ?? 0).toInt(),
+      totalMs: ((json['totalMs'] as num?) ?? 0).toInt(),
+      tokensPerSecond: (json['tokensPerSecond'] as num?)?.toDouble(),
+      ramSnapshotMb: (json['ramSnapshotMb'] as num?)?.toInt(),
+    );
+  }
 }
 
 class ChatItem {
@@ -81,4 +123,30 @@ class ChatItem {
         feedbackGiven: feedbackGiven ?? this.feedbackGiven,
         createdAtMs: createdAtMs,
       );
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'isUser': isUser,
+        'text': text,
+        'thinking': thinking,
+        'xray': xray?.toJson(),
+        'feedbackGiven': feedbackGiven,
+        'createdAtMs': createdAtMs,
+      };
+
+  factory ChatItem.fromJson(Map<String, dynamic> json) {
+    final rawXray = json['xray'];
+    return ChatItem(
+      id: (json['id'] as String?) ?? 'm_${DateTime.now().microsecondsSinceEpoch}',
+      isUser: (json['isUser'] as bool?) ?? false,
+      text: (json['text'] as String?) ?? '',
+      thinking: (json['thinking'] as String?) ?? '',
+      xray: rawXray is Map
+          ? XRayTrace.fromJson(Map<String, dynamic>.from(rawXray))
+          : null,
+      isStreaming: false,
+      feedbackGiven: json['feedbackGiven'] as String?,
+      createdAtMs: ((json['createdAtMs'] as num?) ?? 0).toInt(),
+    );
+  }
 }

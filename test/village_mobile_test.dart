@@ -3,9 +3,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:village_ai_mobile/data/services/complexity_router.dart';
 import 'package:village_ai_mobile/data/services/safe_math_tool.dart';
 import 'package:village_ai_mobile/data/services/safe_similar_cache.dart';
+import 'package:village_ai_mobile/data/services/telemetry_store.dart';
 import 'package:village_ai_mobile/data/services/topic_wheels_store.dart';
+import 'package:village_ai_mobile/domain/models/chat_message.dart';
 import 'package:village_ai_mobile/domain/models/device_profile.dart';
 import 'package:village_ai_mobile/domain/models/model_spec.dart';
+import 'package:village_ai_mobile/domain/models/telemetry_sample.dart';
 import 'package:village_ai_mobile/domain/models/wheel_note.dart';
 
 void main() {
@@ -175,5 +178,95 @@ void main() {
       cache.get('Show total price for 20 shoes today', roleKey: 'fast'),
       isNull,
     );
+  });
+
+  test('TelemetryStore persists real turns and computes accurate HUD metrics', () async {
+    SharedPreferences.setMockInitialValues({});
+    final store = TelemetryStore(maxSamples: 10);
+    await store.record(const TelemetrySample(
+      timestampMs: 1000,
+      lane: LaneKind.tool,
+      modelShortName: 'Free Helper',
+      firstWordMs: 4,
+      totalMs: 4,
+      swappedMidChat: false,
+    ));
+    await store.record(const TelemetrySample(
+      timestampMs: 2000,
+      lane: LaneKind.fast,
+      modelShortName: 'Bonsai 2B',
+      firstWordMs: 900,
+      totalMs: 1900,
+      swappedMidChat: false,
+      tokensPerSecond: 15.0,
+    ));
+    await store.record(const TelemetrySample(
+      timestampMs: 3000,
+      lane: LaneKind.smart,
+      modelShortName: 'Bonsai 4B',
+      firstWordMs: 1400,
+      totalMs: 4500,
+      swappedMidChat: true,
+      tokensPerSecond: 7.0,
+    ));
+
+    final reloaded = TelemetryStore(maxSamples: 10);
+    await reloaded.load();
+    expect(reloaded.samples.length, 3);
+    expect(reloaded.freeHits, 1);
+    expect(reloaded.fastTurns, 1);
+    expect(reloaded.smartTurns, 1);
+    expect(reloaded.totalSwaps, 1);
+    expect(reloaded.avgTokPerSec, 11.0);
+    expect(reloaded.peakTokPerSec, 15.0);
+    expect(reloaded.medianFirstWordMs, 900);
+    expect(reloaded.modelSummaries.first.label, 'Bonsai 2B');
+    expect(reloaded.modelSummaries.last.label, 'Bonsai 4B');
+
+    await reloaded.clear();
+    expect(reloaded.samples, isEmpty);
+  });
+
+  test('ChatItem and XRayTrace round-trip cleanly through JSON', () {
+    const item = ChatItem(
+      id: 'a_123',
+      isUser: false,
+      text: 'Penguin',
+      xray: XRayTrace(
+        prompt: 'Which bird swims?',
+        lane: LaneKind.fast,
+        modelName: 'Bonsai 2 2B',
+        reason: 'Fast lane',
+        complexityScore: 0.25,
+        swappedMidChat: true,
+        cacheNote: 'Miss',
+        toolNote: 'None',
+        steer: WheelSteerResult(
+          hit: true,
+          notes: [
+            WheelNote(
+              id: 'n1',
+              wheel: TopicWheel.birds,
+              title: 'Penguin',
+              body: 'Cannot fly and swims for fish.',
+            ),
+          ],
+          scores: [WheelScore(wheel: TopicWheel.birds, score: 2.5, pct: 100)],
+        ),
+        firstWordMs: 850,
+        totalMs: 1870,
+        tokensPerSecond: 15.2,
+        ramSnapshotMb: 2100,
+      ),
+      feedbackGiven: 'Right brain',
+      createdAtMs: 5555,
+    );
+    final decoded = ChatItem.fromJson(item.toJson());
+    expect(decoded.id, 'a_123');
+    expect(decoded.text, 'Penguin');
+    expect(decoded.feedbackGiven, 'Right brain');
+    expect(decoded.xray?.swappedMidChat, isTrue);
+    expect(decoded.xray?.tokensPerSecond, 15.2);
+    expect(decoded.xray?.steer.chosenLabels, contains('Birds'));
   });
 }
